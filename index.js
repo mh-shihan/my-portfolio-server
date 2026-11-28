@@ -18,6 +18,8 @@ app.use(
       /^http:\/\/localhost:\d+$/,
       "https://shihandev.com",
       "http://shihandev.com",
+      "https://www.shihandev.com",
+      "http://www.shihandev.com",
     ],
     credentials: true,
   }),

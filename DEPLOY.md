@@ -11,7 +11,7 @@
 
 `git reset --hard` only touches tracked files. The VPS `.env` is git-ignored and is kept. **Don't edit tracked files on the VPS**, because the next deploy overwrites them.
 
-If Vercel is still connected to this repo, a merge to `main` redeploys Vercel too. The live site currently calls the Vercel URL.
+The live site calls this server at `https://api.shihandev.com` (nginx on the VPS proxies to `localhost:<port>`). The old Vercel deployment (`vercel.json`) is legacy.
 
 ## GitHub settings (Settings → Secrets and variables → Actions)
 

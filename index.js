@@ -14,9 +14,12 @@ app.use(compression());
 app.use(
   cors({
     origin: [
-      "http://localhost:5173",
+      // Any local dev port (Vite moves to 5174, 5175... when 5173 is busy)
+      /^http:\/\/localhost:\d+$/,
       "https://shihandev.com",
       "http://shihandev.com",
+      "https://www.shihandev.com",
+      "http://www.shihandev.com",
     ],
     credentials: true,
   }),
@@ -278,7 +281,38 @@ async function run() {
       }
     });
 
+    app.patch("/projects/:id", async (req, res) => {
+      try {
+        // eslint-disable-next-line no-unused-vars
+        const { _id, ...updates } = req.body;
+        const result = await collections.projects.updateOne(
+          { _id: new ObjectId(req.params.id) },
+          { $set: updates },
+        );
+        if (result.matchedCount === 0)
+          return res.status(404).json({ error: "Project not found" });
+        clearCache("projects");
+        res.json(result);
+      } catch (err) {
+        console.error("Error updating project:", err);
+        res.status(500).json({ error: "Failed to update project" });
+      }
+    });
+
     // ─── DELETE routes ────────────────────────────────────────────────────
+
+    app.delete("/projects/:id", async (req, res) => {
+      try {
+        const result = await collections.projects.deleteOne({
+          _id: new ObjectId(req.params.id),
+        });
+        clearCache("projects");
+        res.json(result);
+      } catch (err) {
+        console.error("Error deleting project:", err);
+        res.status(500).json({ error: "Failed to delete project" });
+      }
+    });
 
     app.delete("/messages/:id", async (req, res) => {
       try {

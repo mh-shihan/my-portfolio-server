@@ -23,7 +23,7 @@ The live site calls this server at `https://api.shihandev.com`; nginx on the VPS
 | `VPS_SSH_KEY` | private SSH key |
 | `VPS_PORT` | optional, default 22 |
 
-**Variables**
+**Variables** (secrets with the same names also work)
 
 | Name | Value |
 | --- | --- |

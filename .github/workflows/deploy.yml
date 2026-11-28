@@ -47,11 +47,11 @@ jobs:
             echo "npm: $(npm -v)"
             echo "PM2: $(pm2 -v)"
 
-            APP_DIR="${{ vars.SERVER_APP_DIR }}"
-            APP_NAME="${{ vars.PM2_APP_NAME }}"
-            PORT="${{ vars.SERVER_PORT || '4000' }}"
-            [ -n "$APP_DIR" ] || { echo "Repository variable SERVER_APP_DIR is not set"; exit 1; }
-            [ -n "$APP_NAME" ] || { echo "Repository variable PM2_APP_NAME is not set"; exit 1; }
+            APP_DIR="${{ vars.SERVER_APP_DIR || secrets.SERVER_APP_DIR }}"
+            APP_NAME="${{ vars.PM2_APP_NAME || secrets.PM2_APP_NAME }}"
+            PORT="${{ vars.SERVER_PORT || secrets.SERVER_PORT || '4000' }}"
+            [ -n "$APP_DIR" ] || { echo "SERVER_APP_DIR is not set (add it as a repository variable or secret)"; exit 1; }
+            [ -n "$APP_NAME" ] || { echo "PM2_APP_NAME is not set (add it as a repository variable or secret)"; exit 1; }
 
             # Navigate to application
             cd "$APP_DIR"

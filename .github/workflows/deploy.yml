@@ -1,4 +1,4 @@
-name: Check and deploy server
+name: Deploy server to VPS
 
 on:
   push:
@@ -15,62 +15,72 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-node@v4
         with:
           node-version: 20
           cache: npm
-
       - run: npm ci
-
       # No test suite yet: at least catch syntax errors before deploying.
       - run: node --check index.js
 
   deploy:
     needs: check
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     steps:
-      - uses: webfactory/ssh-agent@v0.9.0
+      - name: SSH and deploy
+        uses: appleboy/ssh-action@v1.2.0
         with:
-          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          port: ${{ secrets.VPS_PORT || 22 }}
+          script: |
+            set -e
 
-      - name: Trust the VPS host key
-        run: |
-          mkdir -p ~/.ssh
-          echo "${{ secrets.VPS_KNOWN_HOSTS }}" >> ~/.ssh/known_hosts
+            # Load Node.js environment
+            export NVM_DIR="$HOME/.nvm"
+            [ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh"
+            export PATH="$PATH:/usr/local/bin:/usr/bin"
 
-      - name: Pull, install and reload with PM2
-        env:
-          VPS_HOST: ${{ secrets.VPS_HOST }}
-          VPS_USER: ${{ secrets.VPS_USER }}
-          VPS_PORT: ${{ secrets.VPS_PORT || '22' }}
-          SERVER_APP_DIR: ${{ vars.SERVER_APP_DIR }}
-          PM2_APP_NAME: ${{ vars.PM2_APP_NAME }}
-          SERVER_PORT: ${{ vars.SERVER_PORT || '4000' }}
-        run: |
-          test -n "$SERVER_APP_DIR" || { echo "Repository variable SERVER_APP_DIR is not set"; exit 1; }
-          test -n "$PM2_APP_NAME" || { echo "Repository variable PM2_APP_NAME is not set"; exit 1; }
-          # bash -l loads the user's profile so node/npm/pm2 from nvm are on PATH.
-          ssh -p "$VPS_PORT" "$VPS_USER@$VPS_HOST" bash -l -s -- \
-            "$SERVER_APP_DIR" "$PM2_APP_NAME" "$SERVER_PORT" <<'REMOTE'
-          set -euo pipefail
-          APP_DIR="$1"; APP_NAME="$2"; PORT="$3"
-          cd "$APP_DIR"
-          git fetch origin main
-          git reset --hard origin/main
-          npm ci --omit=dev
-          pm2 reload "$APP_NAME" --update-env || pm2 start index.js --name "$APP_NAME"
-          pm2 save
-          # Health check: wait for the server to answer on its port.
-          for i in $(seq 1 15); do
-            if curl -fsS "http://localhost:$PORT/" | grep -q "PORTFOLIO SERVER"; then
-              echo "Server is up on port $PORT"
-              exit 0
+            echo "Node: $(node -v)"
+            echo "npm: $(npm -v)"
+            echo "PM2: $(pm2 -v)"
+
+            APP_DIR="${{ vars.SERVER_APP_DIR }}"
+            APP_NAME="${{ vars.PM2_APP_NAME }}"
+            PORT="${{ vars.SERVER_PORT || '4000' }}"
+            [ -n "$APP_DIR" ] || { echo "Repository variable SERVER_APP_DIR is not set"; exit 1; }
+            [ -n "$APP_NAME" ] || { echo "Repository variable PM2_APP_NAME is not set"; exit 1; }
+
+            # Navigate to application
+            cd "$APP_DIR"
+
+            # Update source code
+            git fetch origin main
+            git merge --ff-only origin/main
+
+            # Install dependencies (Express has no build step)
+            npm ci --omit=dev
+
+            # Start or reload application
+            if pm2 describe "$APP_NAME" > /dev/null 2>&1; then
+              pm2 reload "$APP_NAME" --update-env
+            else
+              pm2 start index.js --name "$APP_NAME"
             fi
-            sleep 2
-          done
-          echo "Health check failed; recent logs:"
-          pm2 logs "$APP_NAME" --lines 40 --nostream || true
-          exit 1
-          REMOTE
+
+            # Save PM2 process list
+            pm2 save
+
+            # Health check: the API must answer within ~30 seconds
+            for i in $(seq 1 15); do
+              if curl -fsS "http://localhost:$PORT/" | grep -q "PORTFOLIO SERVER"; then
+                echo "Deployment completed successfully!"
+                exit 0
+              fi
+              sleep 2
+            done
+            echo "Health check failed. Recent logs:"
+            pm2 logs "$APP_NAME" --lines 40 --nostream || true
+            exit 1

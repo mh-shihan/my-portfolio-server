@@ -14,7 +14,8 @@ app.use(compression());
 app.use(
   cors({
     origin: [
-      "http://localhost:5173",
+      // Any local dev port (Vite moves to 5174, 5175... when 5173 is busy)
+      /^http:\/\/localhost:\d+$/,
       "https://shihandev.com",
       "http://shihandev.com",
     ],

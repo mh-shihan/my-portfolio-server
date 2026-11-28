@@ -3,6 +3,15 @@ const cors = require("cors");
 require("dotenv").config();
 const { MongoClient, ServerApiVersion, ObjectId } = require("mongodb");
 const compression = require("compression");
+const { initializeApp } = require("firebase-admin/app");
+const { getAuth } = require("firebase-admin/auth");
+
+// Verifying Firebase ID tokens only needs the project ID (Google's public
+// keys are fetched automatically), so no service-account key is required.
+initializeApp({
+  projectId: process.env.FIREBASE_PROJECT_ID || "my-portfolio-79349",
+});
+const firebaseAuth = getAuth();
 
 const app = express();
 const port = process.env.PORT || 4000;
@@ -89,6 +98,35 @@ async function run() {
       resume: db.collection("resume"),
     };
 
+    // ─── Auth: admin-only routes ──────────────────────────────────────────
+    // Expects "Authorization: Bearer <Firebase ID token>". The token's email
+    // must belong to a users document with role "admin".
+    async function verifyAdmin(req, res, next) {
+      const header = req.headers.authorization || "";
+      const token = header.startsWith("Bearer ") ? header.slice(7) : null;
+      if (!token) return res.status(401).json({ error: "Login required" });
+
+      let decoded;
+      try {
+        decoded = await firebaseAuth.verifyIdToken(token);
+      } catch {
+        return res.status(401).json({ error: "Invalid or expired login" });
+      }
+
+      try {
+        const user = await collections.users.findOne({
+          email: decoded.email?.toLowerCase(),
+        });
+        if (user?.role !== "admin")
+          return res.status(403).json({ error: "Admin access required" });
+        req.user = decoded;
+        next();
+      } catch (err) {
+        console.error("Error checking admin:", err);
+        res.status(500).json({ error: "Failed to check admin status" });
+      }
+    }
+
     // ─── Helper: cached GET ────────────────────────────────────────────────
     // FIX 5: Extracted repetitive cache-check pattern into a reusable helper.
     // Every collection GET now benefits from caching (feedbacks, blogs,
@@ -143,7 +181,7 @@ async function run() {
     );
 
     // messages & admin are not cached intentionally (need to stay real-time)
-    app.get("/messages", async (req, res) => {
+    app.get("/messages", verifyAdmin, async (req, res) => {
       try {
         const messages = await collections.messages.find().toArray();
         res.json(messages);
@@ -199,7 +237,7 @@ async function run() {
 
     // ─── POST routes ──────────────────────────────────────────────────────
 
-    app.post("/projects", async (req, res) => {
+    app.post("/projects", verifyAdmin, async (req, res) => {
       try {
         const result = await collections.projects.insertOne(req.body);
         clearCache("projects"); // FIX 8: Invalidate cache on mutation
@@ -231,7 +269,7 @@ async function run() {
       }
     });
 
-    app.post("/certificates", async (req, res) => {
+    app.post("/certificates", verifyAdmin, async (req, res) => {
       try {
         const result = await collections.certificates.insertOne(req.body);
         clearCache("certificates");
@@ -242,7 +280,7 @@ async function run() {
       }
     });
 
-    app.post("/technologies", async (req, res) => {
+    app.post("/technologies", verifyAdmin, async (req, res) => {
       try {
         const result = await collections.technologies.insertOne(req.body);
         clearCache("technologies");
@@ -253,7 +291,7 @@ async function run() {
       }
     });
 
-    app.post("/blogs", async (req, res) => {
+    app.post("/blogs", verifyAdmin, async (req, res) => {
       try {
         const result = await collections.blogs.insertOne(req.body);
         clearCache("blogs"); // FIX 8: Invalidate cache on mutation
@@ -266,7 +304,7 @@ async function run() {
 
     // ─── PATCH routes ─────────────────────────────────────────────────────
 
-    app.patch("/resume/:id", async (req, res) => {
+    app.patch("/resume/:id", verifyAdmin, async (req, res) => {
       try {
         const result = await collections.resume.updateOne(
           { _id: new ObjectId(req.params.id) },
@@ -281,7 +319,7 @@ async function run() {
       }
     });
 
-    app.patch("/projects/:id", async (req, res) => {
+    app.patch("/projects/:id", verifyAdmin, async (req, res) => {
       try {
         // eslint-disable-next-line no-unused-vars
         const { _id, ...updates } = req.body;
@@ -301,7 +339,7 @@ async function run() {
 
     // ─── DELETE routes ────────────────────────────────────────────────────
 
-    app.delete("/projects/:id", async (req, res) => {
+    app.delete("/projects/:id", verifyAdmin, async (req, res) => {
       try {
         const result = await collections.projects.deleteOne({
           _id: new ObjectId(req.params.id),
@@ -314,7 +352,7 @@ async function run() {
       }
     });
 
-    app.delete("/messages/:id", async (req, res) => {
+    app.delete("/messages/:id", verifyAdmin, async (req, res) => {
       try {
         const result = await collections.messages.deleteOne({
           _id: new ObjectId(req.params.id),

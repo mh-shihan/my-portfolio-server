@@ -278,7 +278,38 @@ async function run() {
       }
     });
 
+    app.patch("/projects/:id", async (req, res) => {
+      try {
+        // eslint-disable-next-line no-unused-vars
+        const { _id, ...updates } = req.body;
+        const result = await collections.projects.updateOne(
+          { _id: new ObjectId(req.params.id) },
+          { $set: updates },
+        );
+        if (result.matchedCount === 0)
+          return res.status(404).json({ error: "Project not found" });
+        clearCache("projects");
+        res.json(result);
+      } catch (err) {
+        console.error("Error updating project:", err);
+        res.status(500).json({ error: "Failed to update project" });
+      }
+    });
+
     // ─── DELETE routes ────────────────────────────────────────────────────
+
+    app.delete("/projects/:id", async (req, res) => {
+      try {
+        const result = await collections.projects.deleteOne({
+          _id: new ObjectId(req.params.id),
+        });
+        clearCache("projects");
+        res.json(result);
+      } catch (err) {
+        console.error("Error deleting project:", err);
+        res.status(500).json({ error: "Failed to delete project" });
+      }
+    });
 
     app.delete("/messages/:id", async (req, res) => {
       try {

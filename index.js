@@ -96,7 +96,17 @@ async function run() {
       users: db.collection("users"),
       blogs: db.collection("blogs"),
       resume: db.collection("resume"),
+      publications: db.collection("publications"),
     };
+
+    // Only these fields are stored for a publication.
+    function pickPublication(body = {}) {
+      const out = {};
+      for (const key of ["title", "abstract", "link"]) {
+        if (typeof body[key] === "string") out[key] = body[key].trim();
+      }
+      return out;
+    }
 
     // ─── Auth: admin-only routes ──────────────────────────────────────────
     // Expects "Authorization: Bearer <Firebase ID token>". The token's email
@@ -178,6 +188,13 @@ async function run() {
     app.get(
       "/blogs",
       cachedGet("blogs", () => collections.blogs.find().toArray()),
+    );
+
+    app.get(
+      "/publications",
+      cachedGet("publications", () =>
+        collections.publications.find().sort({ createdAt: -1 }).toArray(),
+      ),
     );
 
     // messages & admin are not cached intentionally (need to stay real-time)
@@ -302,7 +319,49 @@ async function run() {
       }
     });
 
+    app.post("/publications", verifyAdmin, async (req, res) => {
+      try {
+        const publication = pickPublication(req.body);
+        if (!publication.title || !publication.abstract || !publication.link)
+          return res
+            .status(400)
+            .json({ error: "Title, abstract and link are required" });
+        const result = await collections.publications.insertOne({
+          ...publication,
+          createdAt: new Date(),
+        });
+        clearCache("publications");
+        res.json(result);
+      } catch (err) {
+        console.error("Error creating publication:", err);
+        res.status(500).json({ error: "Failed to create publication" });
+      }
+    });
+
     // ─── PATCH routes ─────────────────────────────────────────────────────
+
+    app.patch("/publications/:id", verifyAdmin, async (req, res) => {
+      try {
+        const updates = pickPublication(req.body);
+        if (Object.keys(updates).length === 0)
+          return res.status(400).json({ error: "Nothing to update" });
+        if (Object.values(updates).some((value) => !value))
+          return res
+            .status(400)
+            .json({ error: "Title, abstract and link cannot be empty" });
+        const result = await collections.publications.updateOne(
+          { _id: new ObjectId(req.params.id) },
+          { $set: { ...updates, updatedAt: new Date() } },
+        );
+        if (result.matchedCount === 0)
+          return res.status(404).json({ error: "Publication not found" });
+        clearCache("publications");
+        res.json(result);
+      } catch (err) {
+        console.error("Error updating publication:", err);
+        res.status(500).json({ error: "Failed to update publication" });
+      }
+    });
 
     app.patch("/resume/:id", verifyAdmin, async (req, res) => {
       try {
@@ -349,6 +408,19 @@ async function run() {
       } catch (err) {
         console.error("Error deleting project:", err);
         res.status(500).json({ error: "Failed to delete project" });
+      }
+    });
+
+    app.delete("/publications/:id", verifyAdmin, async (req, res) => {
+      try {
+        const result = await collections.publications.deleteOne({
+          _id: new ObjectId(req.params.id),
+        });
+        clearCache("publications");
+        res.json(result);
+      } catch (err) {
+        console.error("Error deleting publication:", err);
+        res.status(500).json({ error: "Failed to delete publication" });
       }
     });
 
